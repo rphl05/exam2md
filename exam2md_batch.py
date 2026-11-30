@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import List
 from datetime import datetime
 
+from imagem2md import FORMATOS_IMAGEM
 from reconstruir import converter_pdf
 
 
@@ -91,7 +92,7 @@ def process_batch(pdf_files: List[Path], output_dir: Path = None,
         start_file = time.time()
         
         try:
-            if ocr:
+            if ocr and pdf_path.suffix.lower() == ".pdf":
                 from reconstruir import converter_com_nougat
                 chars = converter_com_nougat(pdf_path, output_path, paginas)
             else:
@@ -157,7 +158,7 @@ def print_summary(stats: dict):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="exam2md Batch - Processamento em lote de PDFs para Markdown",
+        description="exam2md Batch - Processamento em lote de provas (PDF e Word) para Markdown",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Exemplos:
@@ -169,7 +170,7 @@ Exemplos:
         """
     )
     
-    parser.add_argument("arquivos", nargs="+", help="Arquivos PDF ou padrões (ex: *.pdf)")
+    parser.add_argument("arquivos", nargs="+", help="Arquivos PDF/.docx, pastas ou padrões (ex: *.pdf)")
     parser.add_argument("-o", "--output", type=Path, help="Pasta de saída para arquivos .md")
     parser.add_argument("--pages", help="Páginas (ex: 1,3-5,10)")
     parser.add_argument("--save-images", action="store_true", help=argparse.SUPPRESS)  # padrão agora
@@ -194,7 +195,8 @@ Exemplos:
         if path.is_file():
             pdf_files.append(path)
         elif path.is_dir():
-            pdf_files.extend(sorted(path.glob("*.pdf")))
+            pdf_files.extend(sorted(p for p in path.iterdir()
+                                    if p.suffix.lower() in (".pdf", ".docx", *FORMATOS_IMAGEM)))
         else:
             # Expande glob
             parent = path.parent if path.parent != Path(".") else Path(".")
@@ -210,7 +212,7 @@ Exemplos:
             pdf_files_unique.append(f)
     
     if not pdf_files_unique:
-        print("❌ Nenhum arquivo PDF encontrado!")
+        print("❌ Nenhum arquivo PDF, .docx ou imagem encontrado!")
         return 1
     
     # Processa

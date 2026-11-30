@@ -1,6 +1,6 @@
-# exam2md — Provas em PDF viram Markdown com fórmulas em LaTeX
+# exam2md — Provas em PDF e Word viram Markdown com fórmulas em LaTeX
 
-O **exam2md** transforma uma prova em PDF (EEAR/CFS, VUNESP, FGV, ENEM, concursos em geral) em um arquivo de texto **Markdown** que você pode editar, com:
+O **exam2md** transforma uma prova em **PDF** ou em **Word (.docx)** (EEAR/CFS, EPCAR, EsPCEx, VUNESP, FGV, ENEM, concursos em geral) em um arquivo de texto **Markdown** que você pode editar, com:
 
 - as questões e alternativas na ordem certa, mesmo em provas de duas colunas;
 - **negrito**, *itálico*, <u>sublinhado</u> e quebras de linha preservados;
@@ -11,7 +11,7 @@ Tudo roda **no seu computador**: nenhum arquivo é enviado para a internet. Func
 
 ```
 prova.pdf   →   prova.md               ← o texto da prova, com as fórmulas
-                prova_images/
+ou .docx        prova_images/
                   ├── prova_q05_1.png        ← figura da questão 05
                   ├── prova_q53_altB_1.png   ← figura da alternativa B da questão 53
                   └── prova_pag01_1.png      ← imagem antes da 1ª questão (capa)
@@ -72,7 +72,7 @@ Na primeira vez ele prepara tudo sozinho (de 1 a 3 minutos). Nas próximas, abre
 
 1. Abra o atalho **exam2md** (ou o `Iniciar` da pasta). Uma janela preta abre e o navegador mostra o exam2md.
    **Deixe a janela preta aberta** enquanto usar; feche quando terminar.
-2. Arraste um ou mais PDFs para a área tracejada (ou clique nela para escolher).
+2. Arraste uma ou mais provas (PDF ou Word .docx) para a área tracejada (ou clique nela para escolher).
 3. Clique em **Converter** e acompanhe o progresso.
 4. Clique em **Baixar**. Você recebe um `.zip` com o `prova.md` e a pasta de imagens. Também dá para copiar o texto direto da prévia.
 
@@ -80,11 +80,11 @@ Na primeira vez ele prepara tudo sozinho (de 1 a 3 minutos). Nas próximas, abre
 |---|---|
 | Extrair imagens | Salva as figuras da prova na pasta `prova_images/` (ligado por padrão) |
 | Fórmulas em imagem → LaTeX | Para provas em que as fórmulas são figuras, sem texto selecionável. Na primeira vez, clique em **Instalar este recurso** (~1 GB) |
-| Páginas | Converte só algumas páginas, ex.: `1-5, 8` |
+| Páginas | Converte só algumas páginas, ex.: `1-5, 8` (só PDF; o Word não tem páginas fixas) |
 
 ### Arrastando sobre o atalho (Windows)
 
-Arraste um ou mais PDFs sobre o atalho **exam2md - arraste PDFs aqui** (ou sobre o arquivo `Arraste PDFs aqui.bat`). O `.md` e a pasta de imagens são criados **ao lado de cada PDF**.
+Arraste uma ou mais provas (PDF ou .docx) sobre o atalho **exam2md - arraste provas aqui** (ou sobre o arquivo `Arraste provas aqui.bat`). O `.md` e a pasta de imagens são criados **ao lado de cada prova**.
 
 ### Como abrir o arquivo `.md`
 
@@ -94,6 +94,37 @@ O `.md` é texto puro: abre até no Bloco de Notas. Para ver as fórmulas e as i
 - [VS Code](https://code.visualstudio.com): abra o arquivo e aperte **Ctrl+Shift+V**.
 
 Mantenha o `.md` **na mesma pasta** que `prova_images/`, senão as imagens não aparecem.
+
+## Imagem de uma fórmula ou questão
+
+Também dá para enviar só uma **imagem** (print, foto ou recorte em PNG, JPG, WEBP, BMP, TIFF): arraste o arquivo na interface ou **cole um print com Ctrl+V**. Precisa do recurso **Fórmulas em imagem** instalado (botão **Instalar este recurso** na interface).
+
+| A imagem contém | Resultado |
+|---|---|
+| Só uma fórmula | `$$x=\frac{-b\pm\sqrt{b^{2}-4ac}}{2a}$$` |
+| Uma questão (texto + fórmulas) | O texto em português, com as fórmulas do meio do texto em `$...$` e as fórmulas em linha própria em `$$...$$` |
+
+A opção **A imagem contém** aparece quando há uma imagem na lista. No modo padrão (**Detectar sozinho**), o exam2md decide sozinho se a imagem é uma fórmula ou uma questão.
+
+Cada fórmula é lida várias vezes, em escalas diferentes, e só vale o resultado que se repete. Quando não há concordância, a questão fica com o texto lido e a fórmula sozinha fica como imagem: melhor isso que uma fórmula errada. O reconhecimento pode errar símbolos (principalmente em fotos tortas ou com pouca resolução), então confira o resultado.
+
+## Provas em Word (.docx)
+
+O exam2md lê o arquivo do Word diretamente (não precisa ter o Word instalado) e entende os jeitos mais comuns de montar uma prova:
+
+| No Word | No Markdown |
+|---|---|
+| Numeração automática (listas `1.`, `01`, `a)`, `I-`) | O número/letra aparece no texto, contado como o Word conta |
+| Numeração digitada (`**21)**`, `Questão 5`, `(A)`) | Reconhecida do mesmo jeito para nomear as imagens |
+| Equações do Word (Inserir > Equação) | LaTeX exato: `$\frac{-b\pm \sqrt{b^{2}-4ac}}{2a}$` |
+| Equações do **MathType** ou do Editor de Equações 3.0 | LaTeX exato, lido de dentro do objeto (sem OCR) |
+| Sobrescrito / subscrito | `$x^{2}$`, `$H_{2}O$`, `1º`, `2ª` |
+| Negrito, itálico, sublinhado, fonte Symbol (→, ≤, π) | Preservados |
+| Imagens (PNG, JPG, WMF/EMF) | Salvas em `prova_images/` com o nome da questão e da alternativa |
+| Tabelas de dados | Tabelas Markdown; tabelas usadas só para diagramar são desmontadas em texto |
+| Caixas de texto, notas de rodapé, títulos | Texto da caixa logo após o parágrafo; notas no fim (`[^1]`); títulos como `#` |
+
+Arquivos `.doc` (formato antigo) não são lidos: abra no Word e use **Salvar como > Documento do Word (.docx)**.
 
 ---
 
@@ -137,11 +168,13 @@ As fórmulas usam `$...$` (no meio do texto) e `$$...$$` (em destaque), compatí
 
 ## Limitações conhecidas
 
-- **Tabelas** saem como texto linha a linha, não como tabela Markdown.
+- **Tabelas do PDF** saem como texto linha a linha (as do Word viram tabela Markdown).
 - Caixas decorativas da capa podem sair como imagem.
 - Mais de 2 colunas não são detectadas.
 - O reconhecimento de fórmulas em imagem às vezes erra dígitos: confira o resultado.
 - Uma figura compartilhada por várias questões ("Leia a tira para responder às questões 01 e 02") recebe o nome da questão anterior a ela.
+- **Word:** imagens soltas na página (flutuantes) saem logo depois do parágrafo em que estão ancoradas. Em documentos convertidos de PDF para Word, o Word costuma agrupar todas as imagens de uma página num só bloco, e elas ficam todas na mesma questão.
+- **Word:** figuras desenhadas com as formas do Word (setas, retângulos, linhas) não viram imagem; WMF/EMF só são convertidos para PNG no Windows (nos outros sistemas ficam no formato original).
 
 ---
 
@@ -158,8 +191,11 @@ python reconstruir.py prova.pdf --pages 1,3-5    # só algumas páginas
 python reconstruir.py prova.pdf --no-images      # sem extrair imagens
 python reconstruir.py prova.pdf --hybrid         # fórmulas em imagem → LaTeX (pix2tex)
 python reconstruir.py prova.pdf --ocr            # PDF escaneado (Nougat)
+python reconstruir.py prova.docx                 # prova do Word
+python reconstruir.py questao.png                # imagem de fórmula ou questão (detecta sozinho)
+python reconstruir.py formula.jpg --imagem formula   # força: só fórmula (ou --imagem questao)
 
-python exam2md_batch.py provas/ -o saida/        # lote: pasta inteira
+python exam2md_batch.py provas/ -o saida/        # lote: pasta inteira (PDF e .docx)
 python api.py --abrir                            # só o servidor web (porta 8000)
 ```
 
@@ -181,7 +217,8 @@ python api.py --abrir                            # só o servidor web (porta 800
 O servidor escuta só em `127.0.0.1` e apaga as conversões depois de 6 h.
 
 ```
-POST /convert                 files=<pdf>[, ...]  pages="1,3-5"  extrair_imagens=true  formulas_imagem=false
+POST /convert                 files=<pdf|docx|png|jpg>[, ...]  pages="1,3-5"  extrair_imagens=true  formulas_imagem=false
+                              modo_imagem=auto|formula|questao   (só para imagens)
                               → {"job_id": "..."}
 GET  /jobs/{job_id}           status, progresso (%), resultados e prévia do Markdown
 GET  /jobs/{job_id}/download  .md, ou .zip com prova.md + prova_images/
@@ -193,10 +230,13 @@ POST /recursos/formulas       instala o reconhecimento de fórmulas (pix2tex)
 
 ```
 Iniciar.bat / Iniciar.command / iniciar.sh   abrir com duplo clique
-Arraste PDFs aqui.bat                         conversão direta, arrastando PDFs
+Arraste provas aqui.bat                       conversão direta, arrastando PDFs/.docx
 instalar.ps1 / instalar.sh                    instaladores de um comando
 exam2md_launcher.py   prepara o .venv, instala recursos opcionais e sobe o servidor
-reconstruir.py        conversor (CLI e biblioteca: converter(pdf, md, paginas, pasta_imagens, ...))
+reconstruir.py        conversor (CLI e biblioteca: converter(arquivo, md, paginas, pasta_imagens, ...))
+docx2md.py            leitor de provas do Word (.docx): numeração, equações OMML, imagens, tabelas
+mtef.py               equações do MathType/Editor de Equações (MTEF) -> LaTeX
+imagem2md.py          imagem de fórmula/questão -> Markdown (EasyOCR para o texto, pix2tex para as fórmulas)
 api.py                servidor local (FastAPI) + interface em web/index.html
 exam2md_batch.py      conversão em lote
 ```

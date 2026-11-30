@@ -8,6 +8,8 @@ Uso:
     python reconstruir.py prova.pdf --hybrid            # fórmulas em imagem -> LaTeX (pix2tex)
     python reconstruir.py prova.pdf --no-images         # não extrai imagens
     python reconstruir.py prova.pdf --ocr               # PDF escaneado (Nougat)
+    python reconstruir.py prova.docx                    # prova do Word (.docx)
+    python reconstruir.py questao.png                   # imagem de uma fórmula ou questão
 
 Pipeline (PDF vetorial, 100% local):
   1. Detecta colunas (linha divisória vertical ou faixa vazia no meio da página)
@@ -1594,9 +1596,25 @@ def converter(
     pasta_imagens: Optional[Path] = None,
     formulas_imagem: bool = False,
     progresso: Optional[Callable[[int, int], None]] = None,
+    modo_imagem: str = "auto",
 ) -> Dict:
-    """Converte um PDF vetorial em Markdown. Retorna um resumo (dict)."""
+    """Converte uma prova (PDF vetorial ou Word .docx) ou a imagem de uma fórmula/questão
+    em Markdown. Retorna um resumo (dict)."""
     pdf_path, output_path = Path(pdf_path), Path(output_path)
+    sufixo = pdf_path.suffix.lower()
+    from imagem2md import FORMATOS_IMAGEM, converter_imagem
+    if sufixo in FORMATOS_IMAGEM:
+        # Imagem sempre passa pelo reconhecimento (é a única forma de ler o conteúdo)
+        return converter_imagem(pdf_path, output_path, pasta_imagens, modo_imagem, progresso)
+    if sufixo == ".docx":
+        from docx2md import converter_docx
+        if paginas is not None:
+            print("[aviso] --pages não se aplica a .docx (não há páginas fixas); convertendo tudo",
+                  file=sys.stderr)
+        return converter_docx(pdf_path, output_path, pasta_imagens, formulas_imagem, progresso)
+    if sufixo in (".doc", ".rtf", ".odt"):
+        raise ValueError(f"{pdf_path.name}: formato {sufixo} não suportado. Abra no Word e use "
+                         "Salvar como > Documento do Word (.docx)")
     with pdf_open(str(pdf_path)) as pdf:
         total = len(pdf.pages)
         alvos = [i for i in (paginas if paginas is not None else range(total)) if 0 <= i < total]
@@ -1690,13 +1708,16 @@ def converter_com_nougat(pdf_path: Path, output_path: Path, paginas: Optional[Li
 # CLI
 # ---------------------------------------------------------------------------
 def main() -> int:
-    parser = argparse.ArgumentParser(description="exam2md - Prova em PDF para Markdown com LaTeX + imagens")
-    parser.add_argument("pdf", type=Path, help="Arquivo PDF de entrada")
-    parser.add_argument("-o", "--output", type=Path, help="Markdown de saída (padrão: <pdf>.md)")
-    parser.add_argument("--pages", help="Páginas 1-based, ex.: 1,2,3 ou 5-10")
+    parser = argparse.ArgumentParser(description="exam2md - Prova em PDF ou Word para Markdown com LaTeX + imagens")
+    parser.add_argument("pdf", type=Path, help="Arquivo de entrada (.pdf, .docx ou imagem .png/.jpg)")
+    parser.add_argument("-o", "--output", type=Path, help="Markdown de saída (padrão: <arquivo>.md)")
+    parser.add_argument("--pages", help="Páginas 1-based, ex.: 1,2,3 ou 5-10 (só PDF)")
     parser.add_argument("--ocr", action="store_true", help="Nougat OCR (PDF escaneado)")
     parser.add_argument("--hybrid", "--formulas-imagem", dest="hybrid", action="store_true",
                         help="Converte fórmulas em imagem para LaTeX com pix2tex")
+    parser.add_argument("--imagem", choices=("auto", "formula", "questao"), default="auto",
+                        help="Entrada em imagem: só uma fórmula, uma questão (texto + fórmulas) "
+                             "ou detectar sozinho (padrão)")
     parser.add_argument("--no-images", action="store_true", help="Não extrai imagens")
     parser.add_argument("--save-images", action="store_true", help=argparse.SUPPRESS)  # padrão agora
     parser.add_argument("--images-dir", type=Path, help="Pasta das imagens (padrão: <md>_images/)")
@@ -1724,8 +1745,14 @@ def main() -> int:
         print(f"OK: {output_path} ({chars} caracteres)")
         return 0
 
-    resumo = converter(args.pdf, output_path, paginas, pasta_imagens, formulas_imagem=args.hybrid)
-    msg = f"OK: {output_path} ({resumo['caracteres']} caracteres, {resumo['paginas']} páginas)"
+    try:
+        resumo = converter(args.pdf, output_path, paginas, pasta_imagens, formulas_imagem=args.hybrid,
+                           modo_imagem=args.imagem)
+    except (ValueError, RuntimeError) as e:
+        print(f"Erro: {e}", file=sys.stderr)
+        return 1
+    msg = f"OK: {output_path} ({resumo['caracteres']} caracteres"
+    msg += f", {resumo['paginas']} páginas)" if resumo["paginas"] else ")"
     if resumo["imagens"]:
         msg += f" | {resumo['imagens']} imagens em {resumo['pasta_imagens']}"
     print(msg)

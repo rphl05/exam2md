@@ -5,8 +5,8 @@
     python api.py --porta 8080
 
 Endpoints:
-    POST /convert                 files=<pdf>[, <pdf>...], pages, extrair_imagens, formulas_imagem
-                                  -> {"job_id": ...}
+    POST /convert                 files=<pdf|docx|png|jpg>[, ...], pages, extrair_imagens, formulas_imagem,
+                                  modo_imagem=auto|formula|questao  -> {"job_id": ...}
     GET  /jobs/{job_id}           progresso, resultados e prévia do Markdown
     GET  /jobs/{job_id}/download  .md (1 PDF sem imagens) ou .zip (md + pasta de imagens)
 """
@@ -34,9 +34,11 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 
 from exam2md_launcher import comandos_instalar_formulas
+from imagem2md import FORMATOS_IMAGEM, MODOS_IMAGEM
 from reconstruir import converter, nome_seguro, parse_paginas
 
-app = FastAPI(title="exam2md", description="Provas em PDF -> Markdown com LaTeX + imagens", version="2.0.0")
+app = FastAPI(title="exam2md", description="Provas em PDF ou Word -> Markdown com LaTeX + imagens", version="2.2.0")
+FORMATOS = (".pdf", ".docx", *FORMATOS_IMAGEM)
 
 RAIZ_JOBS = Path(tempfile.gettempdir()) / "exam2md_jobs"
 RAIZ_JOBS.mkdir(parents=True, exist_ok=True)
@@ -48,7 +50,7 @@ trava = threading.Lock()
 # Uma conversão por vez: o pdfplumber é pesado e o pix2tex não é thread-safe
 fila = threading.Semaphore(1)
 
-AVISO_PAGINA_ANTIGA = ("Nenhum PDF recebido. Se você acabou de atualizar o exam2md, "
+AVISO_PAGINA_ANTIGA = ("Nenhum arquivo recebido. Se você acabou de atualizar o exam2md, "
                        "o navegador está usando a página antiga: recarregue com Ctrl+F5 (Cmd+Shift+R no Mac).")
 
 
@@ -92,7 +94,8 @@ def _nome_pdf(nome: str, usados: set) -> str:
     return candidato
 
 
-def _executar(job_id: str, entradas: List[Path], paginas, extrair_imagens: bool, formulas_imagem: bool):
+def _executar(job_id: str, entradas: List[Path], paginas, extrair_imagens: bool, formulas_imagem: bool,
+              modo_imagem: str = "auto"):
     job = jobs[job_id]
     pasta = RAIZ_JOBS / job_id / "saida"
     pasta.mkdir(parents=True, exist_ok=True)
@@ -107,7 +110,7 @@ def _executar(job_id: str, entradas: List[Path], paginas, extrair_imagens: bool,
             md = pasta / f"{pdf.stem}.md"
             imgs = pasta / f"{pdf.stem}_images" if extrair_imagens else None
             try:
-                resumo = converter(pdf, md, paginas, imgs, formulas_imagem, progresso)
+                resumo = converter(pdf, md, paginas, imgs, formulas_imagem, progresso, modo_imagem)
                 job["resultados"].append({
                     "arquivo": md.name,
                     "pdf": pdf.name,
@@ -115,6 +118,7 @@ def _executar(job_id: str, entradas: List[Path], paginas, extrair_imagens: bool,
                     "caracteres": resumo["caracteres"],
                     "paginas": resumo["paginas"],
                     "imagens": resumo["imagens"],
+                    "modo_imagem": resumo.get("modo"),  # só para imagens: formula | questao
                 })
             except Exception as e:  # noqa: BLE001
                 job["resultados"].append({"arquivo": md.name, "pdf": pdf.name, "ok": False, "erro": str(e)})
@@ -144,6 +148,11 @@ def formulas_disponiveis() -> bool:
     return importlib.util.find_spec("pix2tex") is not None
 
 
+def imagens_disponiveis() -> bool:
+    """Imagem de fórmula/questão: pix2tex + EasyOCR (texto em português)."""
+    return formulas_disponiveis() and importlib.util.find_spec("easyocr") is not None
+
+
 def _instalar_formulas():
     try:
         for i, cmd in enumerate(comandos_instalar_formulas(sys.executable), 1):
@@ -158,12 +167,12 @@ def _instalar_formulas():
 
 @app.get("/recursos")
 def recursos():
-    return {"formulas": formulas_disponiveis(), "instalacao": instalacao}
+    return {"formulas": formulas_disponiveis(), "imagens": imagens_disponiveis(), "instalacao": instalacao}
 
 
 @app.post("/recursos/formulas")
 def instalar_formulas():
-    if formulas_disponiveis():
+    if imagens_disponiveis():
         return recursos()
     with trava:
         if instalacao["status"] != "instalando":
@@ -178,10 +187,13 @@ async def convert(
     pages: Optional[str] = Form(None),
     extrair_imagens: bool = Form(True),
     formulas_imagem: bool = Form(False),
+    modo_imagem: str = Form("auto"),
 ):
     _limpar_antigos()
     if not files:
         raise HTTPException(400, AVISO_PAGINA_ANTIGA)
+    if modo_imagem not in MODOS_IMAGEM:
+        raise HTTPException(400, f"modo_imagem inválido. Use: {', '.join(MODOS_IMAGEM)}")
     try:
         paginas = parse_paginas(pages)
     except ValueError:
@@ -192,10 +204,18 @@ async def convert(
     entrada.mkdir(parents=True)
     usados, caminhos = set(), []
     for f in files:
-        if not (f.filename or "").lower().endswith(".pdf"):
+        sufixo = Path(f.filename or "").suffix.lower()
+        if sufixo not in FORMATOS:
             shutil.rmtree(RAIZ_JOBS / job_id, ignore_errors=True)
-            raise HTTPException(400, f"{f.filename}: o arquivo deve ser PDF")
-        destino = entrada / f"{_nome_pdf(f.filename, usados)}.pdf"
+            dica = (" Abra no Word e use Salvar como > Documento do Word (.docx)."
+                    if sufixo in (".doc", ".rtf", ".odt") else "")
+            raise HTTPException(400, f"{f.filename}: envie um PDF, um documento do Word (.docx) "
+                                     f"ou uma imagem (PNG, JPG...).{dica}")
+        if sufixo in FORMATOS_IMAGEM and not imagens_disponiveis():
+            shutil.rmtree(RAIZ_JOBS / job_id, ignore_errors=True)
+            raise HTTPException(400, "Para converter imagens, instale antes o recurso "
+                                     "'Fórmulas em imagem' (botão logo abaixo).")
+        destino = entrada / f"{_nome_pdf(f.filename, usados)}{sufixo}"
         with destino.open("wb") as saida:
             shutil.copyfileobj(f.file, saida)  # lido aqui, antes da resposta
         caminhos.append(destino)
@@ -203,7 +223,8 @@ async def convert(
     with trava:
         jobs[job_id] = {"status": "na_fila", "progresso": 0, "arquivo_atual": None, "resultados": []}
     threading.Thread(
-        target=_executar, args=(job_id, caminhos, paginas, extrair_imagens, formulas_imagem), daemon=True
+        target=_executar, args=(job_id, caminhos, paginas, extrair_imagens, formulas_imagem, modo_imagem),
+        daemon=True
     ).start()
     return {"job_id": job_id}
 

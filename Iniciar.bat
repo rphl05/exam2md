@@ -2,7 +2,7 @@
 chcp 65001 >nul
 title exam2md
 REM Duplo clique: abre o exam2md no navegador.
-REM Com PDFs como argumento (ver "Arraste PDFs aqui.bat"): converte direto.
+REM Com provas como argumento (ver "Arraste provas aqui.bat"): converte direto.
 cd /d "%~dp0"
 
 call :achar_python

@@ -32,6 +32,8 @@
   .opcoes { display: grid; gap: 12px; margin-top: 16px; }
   .opcoes label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
   .opcoes small { display: block; color: var(--muted); }
+  select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+           color: var(--text); font: inherit; max-width: 100%; }
   input[type=text] { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
                      background: var(--bg); color: var(--text); font: inherit; }
   .btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 8px; padding: 10px 18px;
@@ -55,13 +57,13 @@
 <body>
 <main>
   <h1>exam2md</h1>
-  <p class="sub">Converte provas em PDF para Markdown com fórmulas em LaTeX e imagens nomeadas por questão. Tudo roda no seu computador.</p>
+  <p class="sub">Converte provas em PDF ou Word (.docx) para Markdown com fórmulas em LaTeX e imagens nomeadas por questão. Também lê a <strong>imagem de uma fórmula ou de uma questão</strong> (print, foto, recorte). Tudo roda no seu computador.</p>
 
   <section class="card">
     <div class="drop" id="drop" tabindex="0">
-      <strong>Arraste os PDFs aqui</strong>
-      <span>ou clique para escolher (pode selecionar vários)</span>
-      <input type="file" id="arquivo" accept=".pdf,application/pdf" multiple hidden>
+      <strong>Arraste as provas aqui (PDF, Word ou imagem)</strong>
+      <span>ou clique para escolher (pode selecionar vários) · imagens: PNG, JPG, WEBP, BMP, TIFF · dá para colar um print com Ctrl+V</span>
+      <input type="file" id="arquivo" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.gif,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/*" multiple hidden>
     </div>
     <ul id="lista"></ul>
 
@@ -72,8 +74,17 @@
         <span>Fórmulas em imagem → LaTeX<small>Para provas em que as fórmulas são figuras (sem texto selecionável). Mais lento; confira o resultado.</small>
           <small id="formulas-estado"></small>
           <button type="button" class="btn sec mini oculto" id="instalar-formulas">Instalar este recurso (~1 GB)</button></span></label>
+      <div id="opcao-imagem" class="oculto">
+        <label for="modo-imagem" style="display:block;margin-bottom:4px">A imagem contém</label>
+        <select id="modo-imagem">
+          <option value="auto">Detectar sozinho</option>
+          <option value="formula">Só uma fórmula → $$LaTeX$$</option>
+          <option value="questao">Uma questão (texto + fórmulas)</option>
+        </select>
+        <small style="display:block;color:var(--muted);font-size:13px;margin-top:4px">Imagens usam o recurso “Fórmulas em imagem”. Confira o resultado: o reconhecimento pode errar símbolos.</small>
+      </div>
       <div>
-        <label for="paginas" style="display:block;margin-bottom:4px">Páginas (opcional)</label>
+        <label for="paginas" style="display:block;margin-bottom:4px">Páginas (opcional, só PDF)</label>
         <input type="text" id="paginas" placeholder="Todas — ou ex.: 1-5, 8, 10">
       </div>
     </div>
@@ -101,12 +112,14 @@
     </details>
   </section>
 
-  <footer>exam2md · pdfplumber + LaTeX · nenhum arquivo sai do seu computador</footer>
+  <footer>exam2md · PDF e Word → Markdown + LaTeX · nenhum arquivo sai do seu computador</footer>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let arquivos = [];
+const RE_IMAGEM = /\.(png|jpe?g|webp|bmp|tiff?|gif)$/;
+let recursoImagens = false;
 
 function atualizarLista() {
   $('lista').innerHTML = '';
@@ -118,15 +131,31 @@ function atualizarLista() {
     $('lista').appendChild(li);
   });
   $('converter').disabled = arquivos.length === 0;
-  $('converter').textContent = arquivos.length > 1 ? `Converter ${arquivos.length} provas` : 'Converter';
+  $('converter').textContent = arquivos.length > 1 ? `Converter ${arquivos.length} arquivos` : 'Converter';
+  $('opcao-imagem').classList.toggle('oculto', !arquivos.some(f => RE_IMAGEM.test(f.name.toLowerCase())));
 }
 
 function adicionar(lista) {
   for (const f of lista) {
-    if (f.name.toLowerCase().endsWith('.pdf') && !arquivos.some(a => a.name === f.name && a.size === f.size)) arquivos.push(f);
+    const nome = f.name.toLowerCase();
+    if (/\.(doc|rtf|odt)$/.test(nome)) { alert(`${f.name}: abra no Word e use Salvar como > Documento do Word (.docx).`); continue; }
+    if (!/\.(pdf|docx)$/.test(nome) && !RE_IMAGEM.test(nome)) continue;
+    if (RE_IMAGEM.test(nome) && !recursoImagens)
+      alert('Para converter imagens, instale o recurso "Fórmulas em imagem" (botão nas opções abaixo).');
+    if (!arquivos.some(a => a.name === f.name && a.size === f.size)) arquivos.push(f);
   }
   atualizarLista();
 }
+
+// Ctrl+V com um print copiado: vira um arquivo de imagem na lista
+document.addEventListener('paste', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const imgs = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+  if (!imgs.length) return;
+  e.preventDefault();
+  const hora = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+  adicionar(imgs.map((f, i) => new File([f], `print_${hora}${imgs.length > 1 ? '_' + (i + 1) : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })));
+});
 
 const drop = $('drop');
 drop.onclick = () => $('arquivo').click();
@@ -159,6 +188,7 @@ $('converter').onclick = async () => {
   if ($('paginas').value.trim()) dados.append('pages', $('paginas').value.trim());
   dados.append('extrair_imagens', $('imagens').checked);
   dados.append('formulas_imagem', $('formulas').checked);
+  dados.append('modo_imagem', $('modo-imagem').value);
 
   $('converter').disabled = true;
   $('painel').classList.remove('oculto');
@@ -182,14 +212,14 @@ async function acompanhar(id) {
     $('barra').style.width = j.progresso + '%';
     if (j.status !== 'concluido') {
       $('status').textContent = j.status === 'na_fila' ? 'Na fila…'
-        : `Convertendo ${j.arquivo_atual || ''}… ${j.progresso}%` + ($('formulas').checked ? ' (o modelo de fórmulas leva ~1 min para carregar na 1ª vez)' : '');
+        : `Convertendo ${j.arquivo_atual || ''}… ${j.progresso}%` + ($('formulas').checked || RE_IMAGEM.test((j.arquivo_atual || '').toLowerCase()) ? ' (os modelos de reconhecimento levam ~1 min para carregar na 1ª vez)' : '');
       setTimeout(() => acompanhar(id), 700);
       return;
     }
     const ok = j.resultados.filter(x => x.ok);
     $('status').innerHTML = ok.length ? `<span class="ok">Concluído.</span>` : `<span class="err">Nenhum arquivo convertido.</span>`;
     $('resultados').innerHTML = j.resultados.map(x => x.ok
-      ? `<div>✅ <strong>${escapar(x.arquivo)}</strong> — ${x.paginas} páginas, ${x.imagens} imagens, ${x.caracteres.toLocaleString('pt-BR')} caracteres</div>`
+      ? `<div>✅ <strong>${escapar(x.arquivo)}</strong> — ${x.modo_imagem ? (x.modo_imagem === 'formula' ? 'imagem de fórmula' : 'imagem de questão') : x.paginas ? x.paginas + ' páginas' : 'Word'}, ${x.imagens} imagens, ${x.caracteres.toLocaleString('pt-BR')} caracteres</div>`
       : `<div class="err">❌ ${escapar(x.pdf)}: ${escapar(x.erro)}</div>`).join('');
     if (j.download) {
       const zip = ok.length > 1 || ok[0].imagens > 0;
@@ -210,19 +240,20 @@ async function verRecursos() {
   try { r = await lerJson(await fetch('/recursos')); } catch { return; }
   const inst = r.instalacao, estado = $('formulas-estado'), botao = $('instalar-formulas');
   $('formulas').disabled = !r.formulas;
-  if (r.formulas) {
+  recursoImagens = !!r.imagens;
+  if (r.formulas && r.imagens) {
     estado.textContent = inst.status === 'ok' ? '✅ Recurso instalado.' : '';
     botao.classList.add('oculto');
     return;
   }
-  $('formulas').checked = false;
+  if (!r.formulas) $('formulas').checked = false;
   if (inst.status === 'instalando') {
     estado.textContent = '⏳ ' + inst.mensagem;
     botao.classList.add('oculto');
     setTimeout(verRecursos, 3000);
   } else {
     estado.innerHTML = inst.status === 'erro' ? `<span class="err">${escapar(inst.mensagem)}</span>`
-      : 'Recurso não instalado.';
+      : r.formulas ? 'Falta uma parte do recurso para ler imagens de questões.' : 'Recurso não instalado (necessário também para imagens).';
     botao.classList.remove('oculto');
   }
 }

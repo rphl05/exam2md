@@ -68,6 +68,7 @@ try {
     $raiz = Get-ChildItem (Join-Path $tmp 'x') -Directory | Select-Object -First 1
     New-Item -ItemType Directory -Force -Path $Destino | Out-Null
     Copy-Item -Path (Join-Path $raiz.FullName '*') -Destination $Destino -Recurse -Force
+    Remove-Item -LiteralPath (Join-Path $Destino 'Arraste PDFs aqui.bat') -ErrorAction SilentlyContinue   # renomeado
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -95,7 +96,9 @@ if ($env:EXAM2MD_ATALHOS) { $areaDeTrabalho = $menu = $env:EXAM2MD_ATALHOS }   #
 New-Item -ItemType Directory -Force -Path $menu | Out-Null
 foreach ($pasta in $areaDeTrabalho, $menu) {
     Criar-Atalho $pasta 'exam2md' (Join-Path $Destino 'Iniciar.bat') 'Converter provas em PDF para Markdown'
-    Criar-Atalho $pasta 'exam2md - arraste PDFs aqui' (Join-Path $Destino 'Arraste PDFs aqui.bat') 'Arraste PDFs sobre este icone para converter'
+    # nome antigo (ate a versao so-PDF): remove para nao ficar atalho quebrado
+    Remove-Item -LiteralPath (Join-Path $pasta 'exam2md - arraste PDFs aqui.lnk') -ErrorAction SilentlyContinue
+    Criar-Atalho $pasta 'exam2md - arraste provas aqui' (Join-Path $Destino 'Arraste provas aqui.bat') 'Arraste provas (PDF ou Word) sobre este icone para converter'
 }
 
 Write-Host ''
@@ -104,7 +107,7 @@ Write-Host '  Pronto! O exam2md foi instalado.' -ForegroundColor Green
 Write-Host '==============================================' -ForegroundColor Green
 Write-Host '  Na area de trabalho:'
 Write-Host '   - "exam2md": abre o conversor no navegador'
-Write-Host '   - "exam2md - arraste PDFs aqui": solte PDFs sobre ele'
+Write-Host '   - "exam2md - arraste provas aqui": solte PDFs ou .docx sobre ele'
 Write-Host "  Arquivos em: $Destino"
 Write-Host ''
 

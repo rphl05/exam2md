@@ -2,9 +2,9 @@
 """Launcher do exam2md: prepara o ambiente na 1ª vez e abre a interface.
 
     python exam2md_launcher.py                     # interface no navegador
-    python exam2md_launcher.py --converter a.pdf   # converte PDFs direto (arrastar e soltar)
+    python exam2md_launcher.py --converter a.pdf   # converte PDFs/.docx/imagens direto (arrastar e soltar)
     python exam2md_launcher.py --preparar          # só prepara o ambiente (usado pelo instalador)
-    python exam2md_launcher.py --instalar-formulas # fórmulas em imagem -> LaTeX (pix2tex)
+    python exam2md_launcher.py --instalar-formulas # fórmulas em imagem -> LaTeX (pix2tex + EasyOCR)
     python exam2md_launcher.py --instalar-ocr      # PDFs escaneados (Nougat)
 
 Usa só a biblioteca padrão: roda com qualquer Python 3.10+, antes do .venv existir.
@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from imagem2md import FORMATOS_IMAGEM  # só biblioteca padrão no topo do módulo
 
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 WINDOWS = sys.platform == "win32"
@@ -106,13 +108,14 @@ def preparar_ambiente():
 
 
 def comandos_instalar_formulas(python):
-    """Comandos pip para o pix2tex. No Windows/Linux, instala antes o PyTorch só
-    para CPU (o padrão do PyPI no Linux traz CUDA e passa de 2 GB)."""
+    """Comandos pip para o pix2tex (fórmulas) e o EasyOCR (texto de imagens de
+    questões). No Windows/Linux, instala antes o PyTorch só para CPU (o padrão do
+    PyPI no Linux traz CUDA e passa de 2 GB)."""
     base = [str(python), "-m", "pip", "install", "--disable-pip-version-check"]
     cmds = []
     if sys.platform != "darwin":
         cmds.append(base + ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cpu"])
-    cmds.append(base + ["pix2tex"])
+    cmds.append(base + ["pix2tex", "easyocr"])
     return cmds
 
 
@@ -146,20 +149,25 @@ def instalar_ocr():
     return 0
 
 
-def converter(pdfs):
-    pdfs = [Path(p) for p in pdfs]
-    if not pdfs:
-        print("\nArraste um ou mais arquivos PDF sobre o atalho 'Arraste PDFs aqui'.")
+def converter(arquivos):
+    arquivos = [Path(p) for p in arquivos]
+    if not arquivos:
+        print("\nArraste uma ou mais provas (PDF, Word .docx ou imagem de fórmula/questão) "
+              "sobre o atalho 'Arraste provas aqui'.")
         return 1
     falhas = 0
-    for pdf in pdfs:
-        if pdf.suffix.lower() != ".pdf" or not pdf.is_file():
-            print(f"\n[ignorado] {pdf.name}: não é um arquivo PDF")
+    for prova in arquivos:
+        sufixo = prova.suffix.lower()
+        if sufixo in (".doc", ".rtf", ".odt"):
+            print(f"\n[ignorado] {prova.name}: abra no Word e use Salvar como > Documento do Word (.docx)")
             continue
-        titulo(f"Convertendo {pdf.name}...")
-        if subprocess.run([str(VENV_PYTHON), str(BASE / "reconstruir.py"), str(pdf)]).returncode != 0:
+        if sufixo not in (".pdf", ".docx", *FORMATOS_IMAGEM) or not prova.is_file():
+            print(f"\n[ignorado] {prova.name}: não é PDF, Word (.docx) nem imagem")
+            continue
+        titulo(f"Convertendo {prova.name}...")
+        if subprocess.run([str(VENV_PYTHON), str(BASE / "reconstruir.py"), str(prova)]).returncode != 0:
             falhas += 1
-    print("\nPronto! O .md e a pasta de imagens ficam na mesma pasta de cada PDF.")
+    print("\nPronto! O .md e a pasta de imagens ficam na mesma pasta de cada prova.")
     return 1 if falhas else 0
 
 
