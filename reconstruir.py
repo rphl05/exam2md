@@ -72,7 +72,11 @@ RE_INICIO_BLOCO = re.compile(
     r"|⟦IMG:"
     r")"
 )
-RE_QUESTAO = re.compile(r"^(?:\*{1,3})?(?:quest[ãa]o\s+)?(\d{1,3})\s*(?:\.(?!\d)|\)|–|-)", re.I)
+# "12 –", "05)", "1.", "Questão 3 –" ou o título sozinho na linha: "**Questão 6**"
+# (Prova Paulista e outras provas digitais não põem traço depois do número)
+RE_QUESTAO = re.compile(
+    r"^(?:\*{1,3})?(?:quest[ãa]o\s+(?=\d{1,3}\s*(?:\*{1,3})?\s*$)"
+    r"|(?:quest[ãa]o\s+)?(?=\d{1,3}\s*(?:\.(?!\d)|\)|–|-)))(\d{1,3})", re.I)
 RE_ALTERNATIVA = re.compile(r"^(?:\*{1,3})?\(?([A-Ea-e])\)")
 
 
@@ -286,18 +290,32 @@ def achar_fracoes(pagina, chars, grade=None):
         # Pedaço de linha de tabela (entre células) não é barra de fração
         and not grade.contem(linha["x0"], linha["x1"], linha["top"])
     ]
+    # MathJax/KaTeX (provas digitais, como a Prova Paulista) e alguns geradores
+    # desenham a barra como retângulo fino preenchido, não como linha
+    barras += [
+        r for r in pagina.rects
+        if 0.2 <= r["height"] < 1.2
+        and 3.0 <= (r["x1"] - r["x0"]) <= 45.0
+        and r.get("fill") and _luminancia(r.get("non_stroking_color")) < 0.5
+        and not grade.contem(r["x0"], r["x1"], r["top"])
+    ]
 
     fracoes = []
     for barra in barras:
         x0, x1 = barra["x0"] - 1.5, barra["x1"] + 1.5
         y = barra["top"]
+        # A caixa do glifo pode invadir a barra (no MathJax o denominador começa
+        # ~1 pt acima dela): tolera 2,5 pt, exigindo que o numerador fique quase
+        # todo acima da barra e o denominador quase todo abaixo
         numerador = [
             ch for ch in chars
-            if x0 <= (ch["x0"] + ch["x1"]) / 2 <= x1 and y - 14 <= ch["bottom"] <= y + 0.8
+            if x0 <= (ch["x0"] + ch["x1"]) / 2 <= x1 and y - 14 <= ch["bottom"] <= y + 2.5
+            and ch["top"] < y - 1
         ]
         denominador = [
             ch for ch in chars
-            if x0 <= (ch["x0"] + ch["x1"]) / 2 <= x1 and y - 0.8 <= ch["top"] <= y + 14
+            if x0 <= (ch["x0"] + ch["x1"]) / 2 <= x1 and y - 2.5 <= ch["top"] <= y + 14
+            and ch["bottom"] > y + 1
         ]
         # Só a linha mais próxima da barra (evita pegar letras da linha de cima/baixo)
         numerador = [ch for ch in numerador if ch["text"].strip()]
@@ -308,7 +326,7 @@ def achar_fracoes(pagina, chars, grade=None):
         topo_den = min(ch["top"] for ch in denominador)
         numerador = [ch for ch in numerador if ch["bottom"] >= base_num - 2.5]
         denominador = [ch for ch in denominador if ch["top"] <= topo_den + 2.5]
-        if base_num > y + 1 or topo_den < y - 1:
+        if base_num > y + 2.5 or topo_den < y - 2.5:
             continue
         # Numerador e denominador com tamanhos parecidos (sublinhado de "2º"
         # sob um 'o' pequeno não é fração)
@@ -554,6 +572,17 @@ def _marcar_trechos_math(pecas):
         if len(texto) == 1 and texto.isalpha():
             if eh_letra(i - 1) or eh_letra(i + 1):
                 return False  # faz parte de uma palavra
+            # Letra da alternativa sem parêntese ("A 1/20" na Prova Paulista, letra
+            # num círculo): maiúscula A–E sozinha no começo da linha, antes de espaço
+            if texto in "ABCDE" and all(p[1] == "esp" for p in pecas[:i]) \
+                    and i + 1 < n and pecas[i + 1][1] == "esp":
+                return False
+            # Maiúscula depois de ponto final começa frase: "= 15/60. A partir"
+            j = i - 1
+            while j >= 0 and pecas[j][1] == "esp":
+                j -= 1
+            if texto.isupper() and j >= 0 and j < i - 1 and pecas[j][0].endswith((".", "!", "?")):
+                return False
             vizinhos = [pecas[j][0] for j in (i - 1, i + 1) if 0 <= j < n]
             if any(v in "()" for v in vizinhos):  # evita "a)" / "(A)"
                 return False
@@ -1162,8 +1191,12 @@ def processar_pagina(pagina, pasta_imagens: Optional[Path] = None):
     """
     W, H = pagina.width, pagina.height
     chars = []
+    corpo_bruto = tamanho_corpo(pagina.chars) if pagina.chars else 10.0
     for ch in pagina.chars:
-        if ch["top"] < 50 and ch["size"] < 9:  # marca d'água/carimbo no topo
+        # Marca d'água/carimbo/ruído no topo: letra bem menor que o corpo do
+        # texto. Proporcional, e não "< 9 pt": na Prova Paulista o título
+        # "Questão 4" (8,6 pt, corpo 10,4) fica no topo e sumia
+        if ch["top"] < 50 and ch["size"] < 0.75 * corpo_bruto:
             continue
         novo = dict(ch)
         novo["text"] = normalizar(ch["text"])
@@ -1309,7 +1342,10 @@ def remover_cabecalhos_repetidos(textos: List[str]) -> List[str]:
 
     def pode_remover(linha):
         linha = linha.strip()
-        return len(linha) >= 4 and "$" not in linha and not RE_INICIO_BLOCO.match(linha)
+        # "Questão 4" no topo de toda página parece cabeçalho repetido (o número
+        # é ignorado na comparação), mas é o título da questão
+        return len(linha) >= 4 and "$" not in linha and not RE_INICIO_BLOCO.match(linha) \
+            and not RE_QUESTAO.match(linha)
 
     n = len(textos)
     rep_borda = {k for k, c in borda.items() if c >= max(3, 0.4 * n)}
