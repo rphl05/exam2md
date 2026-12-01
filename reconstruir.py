@@ -1342,6 +1342,9 @@ def carregar_pix2tex():
     global _MODELO_PIX2TEX
     if _MODELO_PIX2TEX is not None:
         return _MODELO_PIX2TEX
+    # O albumentations (dependência do pix2tex) consulta a internet ao ser
+    # importado para ver se há versão nova: lento e desnecessário
+    os.environ.setdefault("NO_ALBUMENTATIONS_UPDATE", "1")
     try:
         from pix2tex.cli import LatexOCR
     except ImportError:

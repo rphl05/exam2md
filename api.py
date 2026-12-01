@@ -149,8 +149,21 @@ def formulas_disponiveis() -> bool:
 
 
 def imagens_disponiveis() -> bool:
-    """Imagem de fórmula/questão: pix2tex + EasyOCR (texto em português)."""
-    return formulas_disponiveis() and importlib.util.find_spec("easyocr") is not None
+    """Imagem de fórmula/questão: EasyOCR (texto em português) + MFR (fórmulas,
+    via onnxruntime) ou, na falta dele, o pix2tex."""
+    def tem(modulo):
+        return importlib.util.find_spec(modulo) is not None
+    mfr = all(tem(m) for m in ("onnxruntime", "tokenizers", "huggingface_hub"))
+    return tem("easyocr") and (mfr or formulas_disponiveis())
+
+
+def _modelo_mfr_baixado() -> bool:
+    try:
+        from imagem2md import baixar_modelo_mfr
+        baixar_modelo_mfr(local_only=True)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _instalar_formulas():
@@ -172,7 +185,7 @@ def recursos():
 
 @app.post("/recursos/formulas")
 def instalar_formulas():
-    if imagens_disponiveis():
+    if imagens_disponiveis() and formulas_disponiveis() and _modelo_mfr_baixado():
         return recursos()
     with trava:
         if instalacao["status"] != "instalando":

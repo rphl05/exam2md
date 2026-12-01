@@ -5,4 +5,6 @@ pdfplumber>=0.11
 pydantic>=2.7
 olefile>=0.46        # equações do MathType em provas do Word (.docx)
 # Opcional: fórmulas em imagem -> LaTeX (modo --hybrid / opção na interface)
-#   pip install pix2tex easyocr     (easyocr: texto de imagens de questões)
+#   pip install pix2tex easyocr onnxruntime tokenizers huggingface_hub
+#   (easyocr: texto de imagens; onnxruntime/tokenizers/huggingface_hub: fórmulas
+#   de imagens com o MFR do Pix2Text, modelo baixado na 1ª vez)

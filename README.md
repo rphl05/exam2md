@@ -79,7 +79,7 @@ Na primeira vez ele prepara tudo sozinho (de 1 a 3 minutos). Nas próximas, abre
 | Opção | Para que serve |
 |---|---|
 | Extrair imagens | Salva as figuras da prova na pasta `prova_images/` (ligado por padrão) |
-| Fórmulas em imagem → LaTeX | Para provas em que as fórmulas são figuras, sem texto selecionável. Na primeira vez, clique em **Instalar este recurso** (~1 GB) |
+| Fórmulas em imagem → LaTeX | Para provas em que as fórmulas são figuras, sem texto selecionável. Na primeira vez, clique em **Instalar este recurso** (~1,2 GB; também ativa a conversão de imagens) |
 | Páginas | Converte só algumas páginas, ex.: `1-5, 8` (só PDF; o Word não tem páginas fixas) |
 
 ### Arrastando sobre o atalho (Windows)
@@ -106,7 +106,14 @@ Também dá para enviar só uma **imagem** (print, foto ou recorte em PNG, JPG, 
 
 A opção **A imagem contém** aparece quando há uma imagem na lista. No modo padrão (**Detectar sozinho**), o exam2md decide sozinho se a imagem é uma fórmula ou uma questão.
 
-Cada fórmula é lida várias vezes, em escalas diferentes, e só vale o resultado que se repete. Quando não há concordância, a questão fica com o texto lido e a fórmula sozinha fica como imagem: melhor isso que uma fórmula errada. O reconhecimento pode errar símbolos (principalmente em fotos tortas ou com pouca resolução), então confira o resultado.
+Como funciona:
+
+- **Fotos e prints** são preparados antes: a sombra e a cor do papel somem, a imagem é endireitada (até ±5°), prints pequenos são ampliados e a moldura da página (quando o recorte pega a borda da prova) é apagada.
+- **Texto** é lido pelo [EasyOCR](https://github.com/JaidedAI/EasyOCR) em português. Rótulos de alternativa que o leitor pula ("a)", "c)") são relidos ou deduzidos pela sequência.
+- **Fórmulas** são lidas pelo reconhecedor do [Pix2Text](https://github.com/breezedeus/Pix2Text) (MFR 1.5, licença MIT), inclusive frações no meio do texto. O modelo (~115 MB) é baixado na instalação do recurso e depois funciona sem internet.
+- Quando a leitura de uma fórmula fica na dúvida, ela é lida de novo e só vale se as duas concordarem. Sem concordância, a questão fica com o texto lido e a fórmula sozinha fica como imagem: melhor isso que uma fórmula errada.
+
+O reconhecimento pode errar símbolos (principalmente em fotos tortas, borradas ou com pouca resolução), então confira o resultado.
 
 ## Provas em Word (.docx)
 
@@ -236,7 +243,7 @@ exam2md_launcher.py   prepara o .venv, instala recursos opcionais e sobe o servi
 reconstruir.py        conversor (CLI e biblioteca: converter(arquivo, md, paginas, pasta_imagens, ...))
 docx2md.py            leitor de provas do Word (.docx): numeração, equações OMML, imagens, tabelas
 mtef.py               equações do MathType/Editor de Equações (MTEF) -> LaTeX
-imagem2md.py          imagem de fórmula/questão -> Markdown (EasyOCR para o texto, pix2tex para as fórmulas)
+imagem2md.py          imagem de fórmula/questão -> Markdown (EasyOCR para o texto, MFR do Pix2Text para as fórmulas)
 api.py                servidor local (FastAPI) + interface em web/index.html
 exam2md_batch.py      conversão em lote
 ```

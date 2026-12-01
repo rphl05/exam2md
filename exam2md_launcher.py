@@ -108,14 +108,18 @@ def preparar_ambiente():
 
 
 def comandos_instalar_formulas(python):
-    """Comandos pip para o pix2tex (fórmulas) e o EasyOCR (texto de imagens de
-    questões). No Windows/Linux, instala antes o PyTorch só para CPU (o padrão do
-    PyPI no Linux traz CUDA e passa de 2 GB)."""
+    """Comandos para o reconhecimento em imagem: pix2tex (fórmulas em PDF), EasyOCR
+    (texto de imagens de questões) e o MFR do Pix2Text (fórmulas de imagens; o
+    modelo, ~115 MB, é baixado já na instalação para funcionar sem internet).
+    No Windows/Linux, instala antes o PyTorch só para CPU (o padrão do PyPI no
+    Linux traz CUDA e passa de 2 GB)."""
     base = [str(python), "-m", "pip", "install", "--disable-pip-version-check"]
     cmds = []
     if sys.platform != "darwin":
         cmds.append(base + ["torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cpu"])
-    cmds.append(base + ["pix2tex", "easyocr"])
+    cmds.append(base + ["pix2tex", "easyocr", "onnxruntime", "tokenizers", "huggingface_hub"])
+    cmds.append([str(python), "-c", f"import sys; sys.path.insert(0, {str(BASE)!r}); "
+                                    "import imagem2md; imagem2md.baixar_modelo_mfr()"])
     return cmds
 
 
