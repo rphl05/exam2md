@@ -6,9 +6,10 @@
 
 Endpoints:
     POST /convert                 files=<pdf|docx|png|jpg>[, ...], pages, extrair_imagens, formulas_imagem,
-                                  modo_imagem=auto|formula|questao  -> {"job_id": ...}
+                                  modo_imagem=auto|formula|questao, classificar_ia -> {"job_id": ...}
     GET  /jobs/{job_id}           progresso, resultados e prévia do Markdown
     GET  /jobs/{job_id}/download  .md (1 PDF sem imagens) ou .zip (md + pasta de imagens)
+    GET|POST|DELETE /ia           chave de API do Claude (classificação por matéria + comentário)
 """
 
 import argparse
@@ -32,6 +33,9 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+import classificar as ia
 
 from exam2md_launcher import comandos_instalar_formulas
 from imagem2md import FORMATOS_IMAGEM, MODOS_IMAGEM
@@ -95,7 +99,7 @@ def _nome_pdf(nome: str, usados: set) -> str:
 
 
 def _executar(job_id: str, entradas: List[Path], paginas, extrair_imagens: bool, formulas_imagem: bool,
-              modo_imagem: str = "auto"):
+              modo_imagem: str = "auto", classificar_ia: bool = False):
     job = jobs[job_id]
     pasta = RAIZ_JOBS / job_id / "saida"
     pasta.mkdir(parents=True, exist_ok=True)
@@ -104,13 +108,29 @@ def _executar(job_id: str, entradas: List[Path], paginas, extrair_imagens: bool,
         for i, pdf in enumerate(entradas):
             job["arquivo_atual"] = pdf.name
 
+            # Com a IA, a conversão ocupa 60% da barra de cada arquivo e a classificação o resto
+            parte = 0.6 if classificar_ia else 1.0
+
             def progresso(feitas, total, i=i):
-                job["progresso"] = int(100 * (i + feitas / max(total, 1)) / len(entradas))
+                job["progresso"] = int(100 * (i + parte * feitas / max(total, 1)) / len(entradas))
+
+            def progresso_ia(feitos, total, i=i):
+                job["etapa"] = f"Classificando questões com IA ({feitos}/{total})"
+                job["progresso"] = int(100 * (i + parte + (1 - parte) * feitos / max(total, 1)) / len(entradas))
 
             md = pasta / f"{pdf.stem}.md"
             imgs = pasta / f"{pdf.stem}_images" if extrair_imagens else None
             try:
+                job["etapa"] = None
                 resumo = converter(pdf, md, paginas, imgs, formulas_imagem, progresso, modo_imagem)
+                resultado_ia = None
+                if classificar_ia:
+                    try:
+                        resultado_ia = ia.classificar_arquivo(md, progresso=progresso_ia)
+                        resumo["caracteres"] = len(md.read_text(encoding="utf-8"))
+                    except ia.ErroIA as e:  # a conversão vale mesmo se a IA falhar
+                        resultado_ia = {"erro": str(e)}
+                    job["etapa"] = None
                 job["resultados"].append({
                     "arquivo": md.name,
                     "pdf": pdf.name,
@@ -119,6 +139,7 @@ def _executar(job_id: str, entradas: List[Path], paginas, extrair_imagens: bool,
                     "paginas": resumo["paginas"],
                     "imagens": resumo["imagens"],
                     "modo_imagem": resumo.get("modo"),  # só para imagens: formula | questao
+                    "ia": resultado_ia,
                 })
             except Exception as e:  # noqa: BLE001
                 job["resultados"].append({"arquivo": md.name, "pdf": pdf.name, "ok": False, "erro": str(e)})
@@ -194,6 +215,30 @@ def instalar_formulas():
     return recursos()
 
 
+# Chave de API do Claude: fica em ~/.exam2md/config.json; a interface só vê a versão mascarada
+class ConfigIA(BaseModel):
+    chave: Optional[str] = None
+    modelo: Optional[str] = None
+
+
+@app.get("/ia")
+def ver_ia():
+    return ia.config_publica()
+
+
+@app.post("/ia")
+def salvar_ia(dados: ConfigIA):
+    try:
+        return ia.salvar_chave(dados.chave, dados.modelo)
+    except ia.ErroIA as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/ia")
+def remover_ia():
+    return ia.remover_chave()
+
+
 @app.post("/convert")
 async def convert(
     files: List[UploadFile] = File(...),
@@ -201,8 +246,11 @@ async def convert(
     extrair_imagens: bool = Form(True),
     formulas_imagem: bool = Form(False),
     modo_imagem: str = Form("auto"),
+    classificar_ia: bool = Form(False),
 ):
     _limpar_antigos()
+    if classificar_ia and not ia.config_publica()["configurada"]:
+        raise HTTPException(400, "Salve a chave de API do Claude antes de classificar as questões.")
     if not files:
         raise HTTPException(400, AVISO_PAGINA_ANTIGA)
     if modo_imagem not in MODOS_IMAGEM:
@@ -234,9 +282,11 @@ async def convert(
         caminhos.append(destino)
 
     with trava:
-        jobs[job_id] = {"status": "na_fila", "progresso": 0, "arquivo_atual": None, "resultados": []}
+        jobs[job_id] = {"status": "na_fila", "progresso": 0, "arquivo_atual": None, "etapa": None,
+                        "resultados": []}
     threading.Thread(
-        target=_executar, args=(job_id, caminhos, paginas, extrair_imagens, formulas_imagem, modo_imagem),
+        target=_executar,
+        args=(job_id, caminhos, paginas, extrair_imagens, formulas_imagem, modo_imagem, classificar_ia),
         daemon=True
     ).start()
     return {"job_id": job_id}

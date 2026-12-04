@@ -7,7 +7,7 @@ O **exam2md** transforma uma prova em **PDF** ou em **Word (.docx)** (EEAR/CFS, 
 - fórmulas convertidas para **LaTeX** (`$\frac{2x}{1 - 2x}$`, `$\sqrt{3}$`, `$x^{2}$`);
 - as **imagens** salvas em uma pasta, com o nome da questão em que aparecem.
 
-Tudo roda **no seu computador**: nenhum arquivo é enviado para a internet. Funciona no Windows, macOS e Linux.
+Tudo roda **no seu computador**: nenhum arquivo é enviado para a internet (a não ser que você ligue a [classificação com IA](#classificar-matéria-e-comentar-com-ia), que é opcional). Funciona no Windows, macOS e Linux.
 
 ```
 prova.pdf   →   prova.md               ← o texto da prova, com as fórmulas
@@ -80,6 +80,7 @@ Na primeira vez ele prepara tudo sozinho (de 1 a 3 minutos). Nas próximas, abre
 |---|---|
 | Extrair imagens | Salva as figuras da prova na pasta `prova_images/` (ligado por padrão) |
 | Fórmulas em imagem → LaTeX | Para provas em que as fórmulas são figuras, sem texto selecionável. Na primeira vez, clique em **Instalar este recurso** (~1,2 GB; também ativa a conversão de imagens) |
+| Classificar a matéria e comentar (IA) | Cada questão ganha matéria, assunto e um comentário feitos pelo Claude. Precisa de uma chave de API ([veja abaixo](#classificar-matéria-e-comentar-com-ia)) |
 | Páginas | Converte só algumas páginas, ex.: `1-5, 8` (só PDF; o Word não tem páginas fixas) |
 
 ### Arrastando sobre o atalho (Windows)
@@ -114,6 +115,37 @@ Como funciona:
 - Quando a leitura de uma fórmula fica na dúvida, ela é lida de novo e só vale se as duas concordarem. Sem concordância, a questão fica com o texto lido e a fórmula sozinha fica como imagem: melhor isso que uma fórmula errada.
 
 O reconhecimento pode errar símbolos (principalmente em fotos tortas, borradas ou com pouca resolução), então confira o resultado.
+
+## Classificar matéria e comentar com IA
+
+Opcional: o exam2md pode mandar as questões para o **Claude** (IA da Anthropic), que devolve para cada uma a matéria, o assunto e um comentário curto (o que a questão cobra, como resolver e, quando dá para ter certeza, a alternativa correta). O resultado entra no `.md`, logo depois das alternativas:
+
+```
+> **Matéria:** Matemática · **Assunto:** Função do 2º grau
+>
+> **Comentário (IA):** A questão cobra o vértice da parábola ...
+```
+
+1. Crie uma chave de API em [console.anthropic.com](https://console.anthropic.com/settings/keys) (**API Keys**). O uso é cobrado na sua conta da Anthropic.
+2. Na interface, clique em **Configurar chave de API**, cole a chave, escolha o modelo e clique em **Salvar e testar**.
+3. Marque **Classificar a matéria e comentar cada questão (IA)** e converta normalmente.
+
+- A chave fica só neste computador, em `~/.exam2md/config.json` (pasta do usuário, fora da pasta do exam2md). A interface mostra só o começo e o fim dela.
+- Com a opção ligada, **o texto da prova é enviado para a API da Anthropic**. As imagens não são enviadas: se a questão depende de uma figura, o comentário avisa.
+- Modelos: Claude Opus 5.5 (padrão, melhor qualidade), Sonnet 5.5 (mais rápido e barato) ou Haiku 5.5 (o mais barato).
+- Se a IA falhar (sem internet, sem créditos), a conversão sai normalmente, só sem os comentários.
+- A IA pode errar a matéria ou o comentário: confira, principalmente a alternativa indicada.
+
+Pela linha de comando, com um `.md` já convertido:
+
+```bash
+python classificar.py --salvar-chave                 # pede a chave e salva
+python classificar.py prova.md                       # classifica e grava no próprio prova.md
+python classificar.py prova.md -o prova_comentada.md --modelo claude-sonnet-5-5
+python classificar.py --remover-chave
+```
+
+Rodar de novo no mesmo arquivo substitui os comentários antigos (não duplica).
 
 ## Provas em Word (.docx)
 
@@ -231,6 +263,10 @@ GET  /jobs/{job_id}           status, progresso (%), resultados e prévia do Mar
 GET  /jobs/{job_id}/download  .md, ou .zip com prova.md + prova_images/
 GET  /recursos                recursos opcionais instalados (fórmulas em imagem)
 POST /recursos/formulas       instala o reconhecimento de fórmulas (pix2tex)
+GET  /ia                      chave de API salva? (mascarada) e modelo
+POST /ia                      {"chave": "sk-ant-...", "modelo": "claude-opus-5-5"}  testa e salva
+DELETE /ia                    apaga a chave salva
+POST /convert ... classificar_ia=true   classifica matéria + comentário de cada questão
 ```
 
 ### Estrutura
@@ -244,6 +280,7 @@ reconstruir.py        conversor (CLI e biblioteca: converter(arquivo, md, pagina
 docx2md.py            leitor de provas do Word (.docx): numeração, equações OMML, imagens, tabelas
 mtef.py               equações do MathType/Editor de Equações (MTEF) -> LaTeX
 imagem2md.py          imagem de fórmula/questão -> Markdown (EasyOCR para o texto, MFR do Pix2Text para as fórmulas)
+classificar.py        matéria + assunto + comentário de cada questão com o Claude (chave em ~/.exam2md)
 api.py                servidor local (FastAPI) + interface em web/index.html
 exam2md_batch.py      conversão em lote
 ```
