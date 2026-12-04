@@ -9,7 +9,8 @@ Endpoints:
                                   modo_imagem=auto|formula|questao, classificar_ia -> {"job_id": ...}
     GET  /jobs/{job_id}           progresso, resultados e prévia do Markdown
     GET  /jobs/{job_id}/download  .md (1 PDF sem imagens) ou .zip (md + pasta de imagens)
-    GET|POST|DELETE /ia           chave de API do Claude (classificação por matéria + comentário)
+    GET|POST|DELETE /ia           chave de API da LLM (classificação por matéria + comentário)
+    POST /ia/modelos              modelos disponíveis para uma chave
 """
 
 import argparse
@@ -215,10 +216,12 @@ def instalar_formulas():
     return recursos()
 
 
-# Chave de API do Claude: fica em ~/.exam2md/config.json; a interface só vê a versão mascarada
+# Chave de API da LLM: fica em ~/.exam2md/config.json; a interface só vê a versão mascarada
 class ConfigIA(BaseModel):
+    provedor: Optional[str] = None
     chave: Optional[str] = None
     modelo: Optional[str] = None
+    base_url: Optional[str] = None
 
 
 @app.get("/ia")
@@ -229,14 +232,25 @@ def ver_ia():
 @app.post("/ia")
 def salvar_ia(dados: ConfigIA):
     try:
-        return ia.salvar_chave(dados.chave, dados.modelo)
+        return ia.salvar_chave(dados.chave, dados.modelo, dados.provedor, dados.base_url)
+    except ia.ErroIA as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/ia/modelos")
+def modelos_ia(dados: ConfigIA):
+    try:
+        return {"modelos": ia.listar_modelos(dados.provedor, dados.chave, dados.base_url)}
     except ia.ErroIA as e:
         raise HTTPException(400, str(e))
 
 
 @app.delete("/ia")
-def remover_ia():
-    return ia.remover_chave()
+def remover_ia(provedor: Optional[str] = None):
+    try:
+        return ia.remover_chave(provedor)
+    except ia.ErroIA as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/convert")
@@ -250,7 +264,7 @@ async def convert(
 ):
     _limpar_antigos()
     if classificar_ia and not ia.config_publica()["configurada"]:
-        raise HTTPException(400, "Salve a chave de API do Claude antes de classificar as questões.")
+        raise HTTPException(400, "Configure a chave de API da IA antes de classificar as questões.")
     if not files:
         raise HTTPException(400, AVISO_PAGINA_ANTIGA)
     if modo_imagem not in MODOS_IMAGEM:

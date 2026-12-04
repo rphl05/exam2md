@@ -4,7 +4,7 @@ python-multipart>=0.0.6
 pdfplumber>=0.11
 pydantic>=2.7
 olefile>=0.46        # equações do MathType em provas do Word (.docx)
-anthropic>=2.17       # classificação por matéria + comentário com o Claude (opcional, precisa de chave de API)
+anthropic>=2.17       # classificação com IA pelo Claude (os outros provedores usam HTTP, sem pacote extra)
 # Opcional: fórmulas em imagem -> LaTeX (modo --hybrid / opção na interface)
 #   pip install pix2tex easyocr onnxruntime tokenizers huggingface_hub
 #   (easyocr: texto de imagens; onnxruntime/tokenizers/huggingface_hub: fórmulas

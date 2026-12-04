@@ -80,7 +80,7 @@ Na primeira vez ele prepara tudo sozinho (de 1 a 3 minutos). Nas próximas, abre
 |---|---|
 | Extrair imagens | Salva as figuras da prova na pasta `prova_images/` (ligado por padrão) |
 | Fórmulas em imagem → LaTeX | Para provas em que as fórmulas são figuras, sem texto selecionável. Na primeira vez, clique em **Instalar este recurso** (~1,2 GB; também ativa a conversão de imagens) |
-| Classificar a matéria e comentar (IA) | Cada questão ganha matéria, assunto e um comentário feitos pelo Claude. Precisa de uma chave de API ([veja abaixo](#classificar-matéria-e-comentar-com-ia)) |
+| Classificar a matéria e comentar (IA) | Cada questão ganha matéria, assunto e um comentário feitos por uma IA (Claude, ChatGPT, Gemini, Ollama…). Precisa de uma chave de API ([veja abaixo](#classificar-matéria-e-comentar-com-ia)) |
 | Páginas | Converte só algumas páginas, ex.: `1-5, 8` (só PDF; o Word não tem páginas fixas) |
 
 ### Arrastando sobre o atalho (Windows)
@@ -118,7 +118,7 @@ O reconhecimento pode errar símbolos (principalmente em fotos tortas, borradas 
 
 ## Classificar matéria e comentar com IA
 
-Opcional: o exam2md pode mandar as questões para o **Claude** (IA da Anthropic), que devolve para cada uma a matéria, o assunto e um comentário curto (o que a questão cobra, como resolver e, quando dá para ter certeza, a alternativa correta). O resultado entra no `.md`, logo depois das alternativas:
+Opcional: o exam2md pode mandar as questões para uma **IA (LLM) da sua escolha**, que devolve para cada uma a matéria, o assunto e um comentário curto (o que a questão cobra, como resolver e, quando dá para ter certeza, a alternativa correta). O resultado entra no `.md`, logo depois das alternativas:
 
 ```
 > **Matéria:** Matemática · **Assunto:** Função do 2º grau
@@ -126,23 +126,35 @@ Opcional: o exam2md pode mandar as questões para o **Claude** (IA da Anthropic)
 > **Comentário (IA):** A questão cobra o vértice da parábola ...
 ```
 
-1. Crie uma chave de API em [console.anthropic.com](https://console.anthropic.com/settings/keys) (**API Keys**). O uso é cobrado na sua conta da Anthropic.
-2. Na interface, clique em **Configurar chave de API**, cole a chave, escolha o modelo e clique em **Salvar e testar**.
-3. Marque **Classificar a matéria e comentar cada questão (IA)** e converta normalmente.
+| Provedor | Onde criar a chave |
+|---|---|
+| Anthropic (Claude) | [console.anthropic.com](https://console.anthropic.com/settings/keys) |
+| OpenAI (ChatGPT) | [platform.openai.com](https://platform.openai.com/api-keys) |
+| Google Gemini | [aistudio.google.com](https://aistudio.google.com/apikey) |
+| DeepSeek, Groq, Mistral, OpenRouter | no painel de cada um (o link aparece na interface) |
+| Ollama | sem chave: roda no seu computador ([ollama.com](https://ollama.com)); nada sai da máquina |
+| Outro | qualquer API compatível com a da OpenAI (`/chat/completions`): informe o endereço, a chave e o modelo |
 
-- A chave fica só neste computador, em `~/.exam2md/config.json` (pasta do usuário, fora da pasta do exam2md). A interface mostra só o começo e o fim dela.
-- Com a opção ligada, **o texto da prova é enviado para a API da Anthropic**. As imagens não são enviadas: se a questão depende de uma figura, o comentário avisa.
-- Modelos: Claude Opus 5.5 (padrão, melhor qualidade), Sonnet 5.5 (mais rápido e barato) ou Haiku 5.5 (o mais barato).
+1. Na interface, clique em **Configurar chave de API** e escolha o provedor.
+2. Cole a chave e clique em **Listar modelos**: isso confere a chave e mostra os modelos dela. Escolha um (dá para digitar parte do nome).
+3. Clique em **Salvar e usar** e marque **Classificar a matéria e comentar cada questão (IA)**. Converta normalmente.
+
+- Cada provedor guarda a sua chave: dá para trocar de IA sem digitar a chave de novo. As chaves ficam só neste computador, em `~/.exam2md/config.json` (pasta do usuário, fora da pasta do exam2md). A interface mostra só o começo e o fim delas.
+- Com a opção ligada, **o texto da prova é enviado para a API do provedor escolhido** (exceto no Ollama, que é local), e o uso pode ser cobrado na sua conta. As imagens não são enviadas: se a questão depende de uma figura, o comentário avisa.
+- Quanto melhor o modelo, melhores os comentários; modelos pequenos (principalmente os locais) erram mais a alternativa correta.
 - Se a IA falhar (sem internet, sem créditos), a conversão sai normalmente, só sem os comentários.
 - A IA pode errar a matéria ou o comentário: confira, principalmente a alternativa indicada.
 
 Pela linha de comando, com um `.md` já convertido:
 
 ```bash
-python classificar.py --salvar-chave                 # pede a chave e salva
-python classificar.py prova.md                       # classifica e grava no próprio prova.md
-python classificar.py prova.md -o prova_comentada.md --modelo claude-sonnet-5-5
-python classificar.py --remover-chave
+python classificar.py --listar-modelos --provedor openai            # pede a chave e lista os modelos
+python classificar.py --salvar-chave --provedor openai --modelo NOME  # pede a chave e salva
+python classificar.py --salvar-chave --provedor ollama --modelo NOME  # Ollama: Enter na chave
+python classificar.py --salvar-chave --provedor outro --base-url https://api.exemplo.com/v1 --modelo NOME
+python classificar.py prova.md                       # classifica com a IA salva por último
+python classificar.py prova.md -o prova_comentada.md --provedor anthropic --modelo claude-sonnet-5-5
+python classificar.py --remover-chave --provedor openai
 ```
 
 Rodar de novo no mesmo arquivo substitui os comentários antigos (não duplica).
@@ -263,9 +275,10 @@ GET  /jobs/{job_id}           status, progresso (%), resultados e prévia do Mar
 GET  /jobs/{job_id}/download  .md, ou .zip com prova.md + prova_images/
 GET  /recursos                recursos opcionais instalados (fórmulas em imagem)
 POST /recursos/formulas       instala o reconhecimento de fórmulas (pix2tex)
-GET  /ia                      chave de API salva? (mascarada) e modelo
-POST /ia                      {"chave": "sk-ant-...", "modelo": "claude-opus-5-5"}  testa e salva
-DELETE /ia                    apaga a chave salva
+GET  /ia                      provedores, chaves salvas (mascaradas), modelo e provedor ativo
+POST /ia/modelos              {"provedor": "openai", "chave": "...", "base_url": null}  confere a chave e lista os modelos
+POST /ia                      {"provedor": "openai", "chave": "...", "modelo": "...", "base_url": null}  testa, salva e ativa
+DELETE /ia?provedor=openai    apaga a chave salva do provedor
 POST /convert ... classificar_ia=true   classifica matéria + comentário de cada questão
 ```
 
@@ -280,7 +293,7 @@ reconstruir.py        conversor (CLI e biblioteca: converter(arquivo, md, pagina
 docx2md.py            leitor de provas do Word (.docx): numeração, equações OMML, imagens, tabelas
 mtef.py               equações do MathType/Editor de Equações (MTEF) -> LaTeX
 imagem2md.py          imagem de fórmula/questão -> Markdown (EasyOCR para o texto, MFR do Pix2Text para as fórmulas)
-classificar.py        matéria + assunto + comentário de cada questão com o Claude (chave em ~/.exam2md)
+classificar.py        matéria + assunto + comentário de cada questão com a LLM escolhida (chaves em ~/.exam2md)
 api.py                servidor local (FastAPI) + interface em web/index.html
 exam2md_batch.py      conversão em lote
 ```

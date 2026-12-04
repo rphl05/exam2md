@@ -88,17 +88,26 @@
         <small style="display:block;color:var(--muted);font-size:13px;margin-top:4px">Imagens usam o recurso “Fórmulas em imagem”. Confira o resultado: o reconhecimento pode errar símbolos.</small>
       </div>
       <label><input type="checkbox" id="classificar-ia" disabled>
-        <span>Classificar a matéria e comentar cada questão (IA)<small>Usa o Claude, da Anthropic: o texto da prova é enviado para a API, que cobra por uso na sua conta. Cada questão ganha matéria, assunto e um comentário. Confira o resultado: a IA pode errar.</small>
+        <span>Classificar a matéria e comentar cada questão (IA)<small>Usa a IA que você escolher (Claude, ChatGPT, Gemini, DeepSeek, Ollama…): o texto da prova é enviado para a API dela, que pode cobrar por uso na sua conta. Cada questão ganha matéria, assunto e um comentário. Confira o resultado: a IA pode errar.</small>
           <small id="ia-estado"></small>
           <button type="button" class="btn sec mini" id="ia-configurar">Configurar chave de API</button></span></label>
       <div id="ia-painel" class="ia-painel oculto">
-        <label for="ia-chave">Chave da API da Anthropic</label>
-        <input type="password" id="ia-chave" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
-        <small>Crie em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> → API Keys. A chave fica salva só neste computador (em <code>~/.exam2md/config.json</code>).</small>
+        <label for="ia-provedor">Provedor</label>
+        <select id="ia-provedor"></select>
+        <div id="ia-url-bloco" class="oculto">
+          <label for="ia-url">Endereço da API</label>
+          <input type="text" id="ia-url" placeholder="https://api.exemplo.com/v1" spellcheck="false">
+          <small>Precisa ser compatível com a API da OpenAI (rota <code>/chat/completions</code>).</small>
+        </div>
+        <label for="ia-chave" id="ia-chave-rotulo">Chave de API</label>
+        <input type="password" id="ia-chave" autocomplete="off" spellcheck="false">
+        <small id="ia-chave-dica"></small>
         <label for="ia-modelo">Modelo</label>
-        <select id="ia-modelo"></select>
+        <input type="text" id="ia-modelo" list="ia-modelos" spellcheck="false" placeholder="Clique em “Listar modelos” ou digite o nome">
+        <datalist id="ia-modelos"></datalist>
         <div class="acoes">
-          <button type="button" class="btn mini" id="ia-salvar">Salvar e testar</button>
+          <button type="button" class="btn sec mini" id="ia-listar">Listar modelos</button>
+          <button type="button" class="btn mini" id="ia-salvar">Salvar e usar</button>
           <button type="button" class="btn sec mini oculto" id="ia-remover">Remover chave</button>
         </div>
         <small id="ia-msg"></small>
@@ -261,47 +270,89 @@ function resumoIA(r) {
   if (r.erro) return `<div class="ia-resumo err">IA: ${escapar(r.erro)}</div>`;
   const materias = Object.entries(r.materias).map(([m, n]) => `${escapar(m)} (${n})`).join(', ');
   const avisos = r.erros.length ? ` <span class="err">· ${escapar(r.erros[0])}</span>` : '';
-  return `<div class="ia-resumo">🏷️ ${r.classificadas} de ${r.questoes} questões classificadas: ${materias}${avisos}</div>`;
+  return `<div class="ia-resumo">🏷️ ${r.classificadas} de ${r.questoes} questões classificadas (${escapar(r.provedor)} · ${escapar(r.modelo)}): ${materias}${avisos}</div>`;
 }
 
-// Chave de API do Claude (classificação por matéria + comentário)
-function mostrarIA(c) {
-  const sel = $('ia-modelo'), atual = sel.value;
+// Chave de API da LLM (classificação por matéria + comentário)
+let configIA = null;
+function provedorIA() { return configIA.provedores[$('ia-provedor').value]; }
+function preencherProvedor() {
+  const p = provedorIA();
+  $('ia-url-bloco').classList.toggle('oculto', !p.url_editavel);
+  $('ia-url').value = p.base_url || '';
+  $('ia-chave').value = '';
+  $('ia-chave-rotulo').textContent = p.sem_chave ? 'Chave de API (se o servidor pedir)' : 'Chave de API';
+  $('ia-chave').placeholder = p.chave ? `${p.chave} (deixe vazio para manter)` : (p.sem_chave ? 'opcional' : 'cole a chave aqui');
+  $('ia-chave-dica').innerHTML = (p.url_chaves
+    ? `Crie a chave em <a href="${p.url_chaves}" target="_blank" rel="noopener">${new URL(p.url_chaves).host}</a>. `
+    : p.sem_chave && $('ia-provedor').value === 'ollama' ? 'O Ollama precisa estar aberto e com o modelo baixado (ex.: <code>ollama pull nome-do-modelo</code>). ' : '')
+    + 'A chave fica salva só neste computador (em <code>~/.exam2md/config.json</code>).';
+  $('ia-modelo').value = p.modelo || p.modelo_sugerido || '';
+  $('ia-modelos').innerHTML = '';
+  $('ia-remover').classList.toggle('oculto', !p.configurado);
+  $('ia-msg').textContent = '';
+}
+function mostrarIA(c, manterSelecao) {
+  configIA = c;
+  const sel = $('ia-provedor'), atual = sel.value;
   sel.innerHTML = '';
-  for (const [id, nome] of Object.entries(c.modelos)) sel.add(new Option(nome, id));
-  sel.value = c.configurada ? c.modelo : (atual || c.modelo);
+  for (const [id, p] of Object.entries(c.provedores)) sel.add(new Option(p.nome + (p.configurado ? ' ✓' : ''), id));
+  sel.value = manterSelecao && atual ? atual : c.provedor;
+  preencherProvedor();
+  const ativo = c.provedores[c.provedor];
   $('classificar-ia').disabled = !c.configurada;
-  if (!c.configurada) $('classificar-ia').checked = false;
-  else $('classificar-ia').checked = localStorage.getItem('classificar_ia') === '1';
-  $('ia-estado').textContent = c.configurada ? `✅ Chave ${c.chave} salva · ${c.modelos[c.modelo] || c.modelo}` : 'Nenhuma chave salva.';
-  $('ia-configurar').textContent = c.configurada ? 'Trocar chave ou modelo' : 'Configurar chave de API';
-  $('ia-remover').classList.toggle('oculto', !c.configurada);
-  $('ia-chave').placeholder = c.configurada ? `${c.chave} (deixe vazio para manter)` : 'sk-ant-...';
+  $('classificar-ia').checked = c.configurada && localStorage.getItem('classificar_ia') === '1';
+  $('ia-estado').textContent = c.configurada
+    ? `✅ ${ativo.nome} · ${ativo.modelo}${ativo.chave ? ' · chave ' + ativo.chave : ''}` : 'Nenhuma IA configurada.';
+  $('ia-configurar').textContent = c.configurada ? 'Trocar IA, chave ou modelo' : 'Configurar chave de API';
 }
 async function verIA() {
   try { mostrarIA(await lerJson(await fetch('/ia'))); } catch {}
 }
-$('classificar-ia').onchange = () => localStorage.setItem('classificar_ia', $('classificar-ia').checked ? '1' : '0');
-$('ia-configurar').onclick = (e) => { e.preventDefault(); $('ia-painel').classList.toggle('oculto'); $('ia-chave').focus(); };
-$('ia-salvar').onclick = async () => {
-  $('ia-salvar').disabled = true;
-  $('ia-msg').textContent = '⏳ Testando a chave…';
+function dadosIA() {
+  return { provedor: $('ia-provedor').value, chave: $('ia-chave').value.trim() || null,
+           base_url: $('ia-url').value.trim() || null, modelo: $('ia-modelo').value.trim() || null };
+}
+async function enviarIA(url, botao, aguarde) {
+  botao.disabled = true;
+  $('ia-msg').textContent = '⏳ ' + aguarde;
   try {
-    const c = await lerJson(await fetch('/ia', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chave: $('ia-chave').value.trim() || null, modelo: $('ia-modelo').value }) }));
-    $('ia-chave').value = '';
-    localStorage.setItem('classificar_ia', '1');
-    mostrarIA(c);
-    $('ia-msg').innerHTML = '<span class="ok">Chave salva e funcionando.</span>';
-    $('ia-painel').classList.add('oculto');
+    return await lerJson(await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify(dadosIA()) }));
   } catch (e) {
     $('ia-msg').innerHTML = `<span class="err">${escapar(e.message)}</span>`;
+  } finally {
+    botao.disabled = false;
   }
-  $('ia-salvar').disabled = false;
+}
+$('ia-provedor').onchange = preencherProvedor;
+$('classificar-ia').onchange = () => localStorage.setItem('classificar_ia', $('classificar-ia').checked ? '1' : '0');
+$('ia-configurar').onclick = (e) => { e.preventDefault(); $('ia-painel').classList.toggle('oculto'); };
+$('ia-listar').onclick = async () => {
+  const r = await enviarIA('/ia/modelos', $('ia-listar'), 'Consultando os modelos da chave…');
+  if (!r) return;
+  $('ia-modelos').innerHTML = '';
+  r.modelos.forEach(m => $('ia-modelos').appendChild(new Option(m, m)));
+  $('ia-msg').innerHTML = r.modelos.length
+    ? `<span class="ok">Chave funcionando: ${r.modelos.length} modelos.</span> Clique no campo “Modelo” para escolher (dá para digitar parte do nome).`
+    : 'A API não informou a lista de modelos: digite o nome do modelo.';
+  $('ia-modelo').focus();
+};
+$('ia-salvar').onclick = async () => {
+  const c = await enviarIA('/ia', $('ia-salvar'), 'Testando a chave e o modelo…');
+  if (!c) return;
+  localStorage.setItem('classificar_ia', '1');
+  mostrarIA(c);
+  $('ia-msg').innerHTML = '<span class="ok">Salvo. Esta IA será usada nas próximas conversões.</span>';
+  $('ia-painel').classList.add('oculto');
 };
 $('ia-remover').onclick = async () => {
-  if (!confirm('Remover a chave de API salva neste computador?')) return;
-  try { mostrarIA(await lerJson(await fetch('/ia', { method: 'DELETE' }))); $('ia-msg').textContent = 'Chave removida.'; } catch {}
+  const p = provedorIA();
+  if (!confirm(`Remover a chave salva de ${p.nome} neste computador?`)) return;
+  try {
+    mostrarIA(await lerJson(await fetch('/ia?provedor=' + encodeURIComponent($('ia-provedor').value), { method: 'DELETE' })), true);
+    $('ia-msg').textContent = 'Chave removida.';
+  } catch {}
 };
 verIA();
 
